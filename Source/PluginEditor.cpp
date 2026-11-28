@@ -318,6 +318,8 @@ UndertowAudioProcessorEditor::Knob& UndertowAudioProcessorEditor::addKnob(
     auto& knob = *allKnobs.back();
 
     knob.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 16);
+    knob.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);   // slate look: values without boxes
+    knob.slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     knob.slider.setMouseDragSensitivity(180);   // snappier: less travel per turn
     const juce::String tipText = tip.isNotEmpty() ? tip : bpTooltip(paramID);
     knob.slider.setTooltip(tipText);
@@ -499,7 +501,7 @@ void UndertowAudioProcessorEditor::paint(juce::Graphics& g)
     // so the logo shows through at full opacity.
     if (logoImage.isValid())
     {
-        g.setOpacity(0.22f);
+        g.setOpacity(0.07f);   // slate look: the watermark stays a faint texture
         g.drawImage(logoImage, getLocalBounds().toFloat(),
                     juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
         g.setOpacity(1.0f);
@@ -507,24 +509,30 @@ void UndertowAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Header bar
     auto header = bounds.removeFromTop(headerHeight);
-    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.6f), 0, 0, juce::Colours::black.withAlpha (0.2f), 0, (float) headerHeight, false));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a3441), 0, 0, juce::Colour (0xff222a35), 0, (float) headerHeight, false));
     g.fillRect(header);
-    g.setGradientFill (juce::ColourGradient (neon::Pal::pink, 0, 0, neon::Pal::cyan, (float) getWidth(), 0, false));
-    g.fillRect(header.removeFromBottom(2)); // brand underline
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.fillRect(header.removeFromBottom(1)); // slate hairline
 
     // Title block \u2014 logo thumbnail on the left, wordmark text always shown.
     static constexpr int titleBlockW = 260;
     const int logoSize = headerHeight - 8;
     if (logoImage.isValid())
     {
+        g.setOpacity (1.0f);   // drawImage takes the current colour's alpha (the faint hairline above)
         g.drawImageWithin(logoImage, 4, 4, logoSize, logoSize,
                           juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize,
                           false);
     }
     const int textX = logoImage.isValid() ? logoSize + 8 : 10;
     // "BASS PROFESSOR" wordmark
-    neon::glowText (g, "BASS PROFESSOR", juce::Rectangle<int> (textX, 6, titleBlockW - textX + 40, headerHeight - 24).toFloat(),
-                    BPColours::accent, 21.0f, juce::Justification::bottomLeft);
+    {   // light + bold wordmark (VocalScribe look)
+        const auto f1 = neon::font (20.0f, "Ultra Light").withExtraKerningFactor (0.14f), f2 = neon::font (20.0f, "Demi Bold").withExtraKerningFactor (0.14f);
+        const auto r = juce::Rectangle<int> (textX, 6, titleBlockW - textX + 40, headerHeight - 24).toFloat();
+        g.setColour (neon::Pal::text);
+        g.setFont (f1); g.drawText ("BASS", r, juce::Justification::bottomLeft);
+        g.setFont (f2); g.drawText ("PROFESSOR", r.withTrimmedLeft (juce::GlyphArrangement::getStringWidth (f1, "BASS") + 6.0f), juce::Justification::bottomLeft);
+    }
     g.setColour(BPColours::textDim);
     g.setFont(juce::Font(10.0f));
     g.drawText("3-BAND BASS SYNTHESIZER",

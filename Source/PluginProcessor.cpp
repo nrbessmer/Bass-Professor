@@ -210,8 +210,10 @@ void UndertowAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         rp.roomSize   = apvts.getRawParameterValue(Params::reverbRoom)->load();
         rp.damping    = apvts.getRawParameterValue(Params::reverbDamp)->load();
         const float wet = apvts.getRawParameterValue(Params::reverbWet)->load();
-        rp.wetLevel   = wet;
-        rp.dryLevel   = 1.0f - wet;
+        // juce::dsp::Reverb scales wet by 3 and dry by 2 internally: these give real gains of `wet` and `1 - wet`
+        // (2.4 and earlier set them directly, so switching the reverb on made the whole synth ~6 dB louder)
+        rp.wetLevel   = wet / 3.0f;
+        rp.dryLevel   = 0.5f * (1.0f - wet);
         rp.width      = apvts.getRawParameterValue(Params::reverbWidth)->load();
         rp.freezeMode = 0.0f;
         reverb.setParameters(rp);
@@ -221,12 +223,19 @@ void UndertowAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         reverb.process(ctx);
     }
 
-    // Final output gain.
+    // Final output gain, then a safety clipper: untouched below -1 dBFS, peaks rounded off just under 0 dBFS
+    // (2.4 and earlier could leave the plug-in at +1 dBFS on two held notes)
+    constexpr float knee = 0.891f, room = 0.985f - 0.891f;
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
     {
         auto* data = buffer.getWritePointer(ch);
         for (int s = 0; s < buffer.getNumSamples(); ++s)
-            data[s] *= gain;
+        {
+            float x = data[s] * gain;
+            const float a = std::abs (x);
+            if (a > knee) x = std::copysign (knee + room * std::tanh ((a - knee) / room), x);
+            data[s] = x;
+        }
     }
 }
 

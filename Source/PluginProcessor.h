@@ -1,4 +1,5 @@
 #pragma once
+#include "Presets.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
@@ -32,10 +33,11 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 2.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // the presets in the host's own preset menu too (2.5)
+    int getNumPrograms() override { return juce::jmax (1, (int) BPPresets::getAll().size()); }
+    int getCurrentProgram() override { return juce::jmax (0, currentPreset); }
+    void setCurrentProgram (int i) override { if (juce::isPositiveAndBelow (i, (int) BPPresets::getAll().size()) && i != currentPreset) applyBassPreset (i); }
+    const juce::String getProgramName (int i) override { return juce::isPositiveAndBelow (i, (int) BPPresets::getAll().size()) ? juce::String (BPPresets::getAll()[(size_t) i].name) : juce::String(); }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
