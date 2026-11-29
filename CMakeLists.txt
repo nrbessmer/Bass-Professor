@@ -60,6 +60,7 @@ target_compile_definitions(BassProfessor PUBLIC
 )
 
 # Noisy-but-harmless warnings, matching your Ancient Synth setup.
+if(NOT MSVC)   # clang/gcc warning flags (MSVC reads -W as /W and fails)
 target_compile_options(BassProfessor PRIVATE
     -Wno-sign-conversion
     -Wno-conversion
@@ -71,6 +72,7 @@ target_compile_options(BassProfessor PRIVATE
     -Wno-pedantic
     -Wno-deprecated
 )
+endif()
 
 target_link_libraries(BassProfessor PRIVATE
     juce::juce_audio_utils
