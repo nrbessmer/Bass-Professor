@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(BassProfessor VERSION 2.4.0)
+project(BassProfessor VERSION 2.5.0)
 
 set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "" FORCE)
 
 # JUCE_PATH can be set to a pre-cloned local copy. This avoids git
 # safe.directory issues when building on external drives, and lets you point at
@@ -29,6 +29,7 @@ juce_add_plugin(BassProfessor
     PLUGIN_CODE             Bpro
     FORMATS                 AU VST3 Standalone
     PRODUCT_NAME            "Bass Professor"
+    ICON_BIG                 "${CMAKE_CURRENT_SOURCE_DIR}/Resources/TullyIcon.png"
     BUNDLE_ID               com.TullyEDMVibe.BassProfessor
     IS_SYNTH                TRUE
     NEEDS_MIDI_INPUT        TRUE
