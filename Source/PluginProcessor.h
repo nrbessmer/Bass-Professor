@@ -73,6 +73,9 @@ private:
     UndertowVoice monoVoice;
     std::vector<std::pair<int, float>> heldNotes; // (midiNote, velocity), most recent at back
 
+    void processStereo(juce::AudioBuffer<float>&, juce::MidiBuffer&);   // the whole voice + FX chain, always on a 2-channel buffer
+    juce::AudioBuffer<float> monoWork;   // 2-channel scratch: a mono output is rendered in stereo, then folded to (L+R)/2
+
     void applyMonoMidiEvent(const juce::MidiMessage& msg);
     void renderMonoBlock(juce::AudioBuffer<float>& buffer,
                          const juce::MidiBuffer& midiMessages,

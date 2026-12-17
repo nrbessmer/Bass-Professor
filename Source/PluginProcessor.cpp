@@ -43,6 +43,7 @@ void UndertowAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     reverb.prepare(spec);
     reverb.reset();
     masterFx.prepare(sampleRate);
+    monoWork.setSize(2, juce::jmax(samplesPerBlock, 4096), false, true, true);
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -138,7 +139,25 @@ void UndertowAudioProcessor::renderMonoBlock(juce::AudioBuffer<float>& buffer,
         monoVoice.renderNextBlock(buffer, blockStart, remaining);
 }
 
-void UndertowAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void UndertowAudioProcessor::processBlock(juce::AudioBuffer<float>& host, juce::MidiBuffer& midiMessages)
+{
+    if (host.getNumChannels() != 1) { processStereo(host, midiMessages); return; }
+
+    // Mono output: the stereo delay, reverb, width and the voices' pan all make a stereo image, so render exactly the
+    // stereo signal into a scratch buffer and fold it to (L+R)/2 (a centred source keeps the level of each stereo channel).
+    const int n = host.getNumSamples();
+    if (n == 0) return;
+    if (monoWork.getNumSamples() < n) monoWork.setSize(2, n, false, false, true);   // only if a host sends more than it announced
+    juce::AudioBuffer<float> work(monoWork.getArrayOfWritePointers(), 2, n);
+    work.clear();
+    processStereo(work, midiMessages);
+    float* o = host.getWritePointer(0);
+    const float* l = work.getReadPointer(0);
+    const float* r = work.getReadPointer(1);
+    for (int i = 0; i < n; ++i) o[i] = 0.5f * (l[i] + r[i]);
+}
+
+void UndertowAudioProcessor::processStereo(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     if (! tully::licence().ok()) { buffer.clear(); midiMessages.clear(); return; }   // not activated yet: silent
 
