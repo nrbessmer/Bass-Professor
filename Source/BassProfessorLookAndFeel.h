@@ -43,6 +43,14 @@ public:
 
 
 
-    juce::Font getLabelFont(juce::Label&) override { return juce::Font(12.0f); }
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(12.0f); }
+    // readable sizes: 13 px for names, 12.5 px for values (they were 12 / 11 before 2.6)
+    juce::Font getLabelFont(juce::Label&) override { return neon::font(13.0f); }
+    juce::Font getComboBoxFont(juce::ComboBox& b) override { return neon::font(b.getHeight() < 26 ? 12.5f : 13.5f); }
+    juce::Label* createSliderTextBox(juce::Slider& s) override
+    {
+        auto* l = neon::LookAndFeel::createSliderTextBox(s);
+        l->setFont(neon::font(12.5f));
+        l->setColour(juce::Label::textColourId, BPColours::textBright.withAlpha(0.78f));
+        return l;
+    }
 };

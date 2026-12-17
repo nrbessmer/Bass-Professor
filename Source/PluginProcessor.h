@@ -50,6 +50,8 @@ public:
     juce::String getBassPresetDescription(int index) const;
     void applyBassPreset(int index);
     int getCurrentBassPreset() const { return currentPreset; }
+    // true when a control has been moved since the current preset was loaded (the editor shows "edited")
+    bool isBassPresetModified() const;
 
     juce::AudioProcessorValueTreeState apvts;
 

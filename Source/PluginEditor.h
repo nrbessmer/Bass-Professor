@@ -3,8 +3,10 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "BassProfessorLookAndFeel.h"
+#include "PresetBrowser.h"
 
-class UndertowAudioProcessorEditor : public juce::AudioProcessorEditor
+class UndertowAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                     private juce::Timer
 {
 public:
     explicit UndertowAudioProcessorEditor(UndertowAudioProcessor&);
@@ -13,43 +15,58 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
+    // for the screenshot / QA tools: switch tab, open or close the preset chooser
+    void showTab(int index) { setActiveTab(index); }
+    void showBrowser(bool show);
+
 private:
     UndertowAudioProcessor& processor;
     BassProfessorLookAndFeel lnf;
 
-    static constexpr int headerHeight = 74;
-    int requiredHeight = 1000;
+    static constexpr int headerHeight = 92;
+    static constexpr int tabStripH    = 46;
+    static constexpr int numTabs      = 3;
 
-    // Preset selector (lives in the header bar).
-    juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" };
-    juce::TextButton nextButton { ">" };
-    juce::Label presetDescription;
-    void populatePresetBox();
-    void syncPresetBox();
-    void applyPresetByBoxId(int comboId);
+    // ---- preset bar (header) ----------------------------------------------------------------------------------
+    // the big name display: genre family > category, the preset name, and a quiet "edited" tag
+    struct PresetDisplay : juce::Component, public juce::SettableTooltipClient
+    {
+        juce::String crumb, name, scope;
+        bool edited = false;
+        std::function<void()> onClick;
+        void paint(juce::Graphics&) override;
+        void mouseUp(const juce::MouseEvent& e) override { if (onClick && contains(e.getPosition())) onClick(); }
+        void mouseEnter(const juce::MouseEvent&) override { hot = true; repaint(); }
+        void mouseExit(const juce::MouseEvent&) override { hot = false; repaint(); }
+        bool hot = false;
+    };
+    PresetDisplay presetDisplay;
+    BPUI::ArrowButton prevButton { false };
+    BPUI::ArrowButton nextButton { true };
+    BPUI::StarButton  favButton;
+    juce::TextButton  browseButton { "BROWSE" };
+    juce::Label presetDescription;     // what the preset is, one line
+    std::unique_ptr<BPUI::PresetBrowser> browser;
+
+    void pickPreset(int index);
     void stepPreset(int delta);
-    void updatePresetDescription();
+    void refreshPresetBar();
+    void timerCallback() override;
+    int  shownPreset = -2;
+    bool shownEdited = false, shownFav = false;
+    juce::String shownScope;
 
-    // Tab navigation — one tab per row of sections.
-    static constexpr int tabStripH = 34;
-    static constexpr int numTabs   = 4;
+    // ---- tabs --------------------------------------------------------------------------------------------------
     int activeTab = 0;
     juce::TextButton tabButtons[numTabs];
     void setActiveTab(int index);
     void updateControlVisibility();
 
-    // Logo image (loaded from BinaryData if available, blank otherwise).
     juce::Image logoImage, tullyImage;
     neon::BackdropCache backdrop;
 
-    // Clickable email link in the header — opens default mail client via mailto:.
     juce::HyperlinkButton emailLink { "info@tullyedmvibe.com",
                                       juce::URL ("mailto:info@tullyedmvibe.com") };
-
-    // Row zone bounds computed in resized(), used in paint() for row backgrounds.
-    std::vector<juce::Rectangle<int>> rowZones;
-    static const juce::String rowLabels[4];
 
     using APVTS = juce::AudioProcessorValueTreeState;
 
@@ -73,24 +90,31 @@ private:
         std::unique_ptr<APVTS::ButtonAttachment> attachment;
     };
 
+    struct Cell { Knob* knob = nullptr; Combo* combo = nullptr; Toggle* toggle = nullptr; };
+
     struct Section
     {
         juce::String title;
+        int cols = 3;                              // controls per row inside the panel
         juce::Rectangle<int> bounds;
-        std::vector<Knob*> knobs;
-        std::vector<Combo*> combos;
-        std::vector<Toggle*> toggles;
+        std::vector<Cell> cells;                   // in reading order
+        std::function<bool()> isActive;            // false = this part of the sound is not in use right now (drawn dimmed)
+        bool dimmed = false;
+        int gridRows() const { return ((int) cells.size() + cols - 1) / juce::jmax(1, cols); }
     };
 
     std::vector<std::unique_ptr<Knob>> allKnobs;
     std::vector<std::unique_ptr<Combo>> allCombos;
     std::vector<std::unique_ptr<Toggle>> allToggles;
     std::vector<std::unique_ptr<Section>> sections;
+    std::vector<std::vector<std::vector<Section*>>> tabRows;   // tab -> rows -> sections
 
-    Knob& addKnob(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
-    Combo& addCombo(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
-    Toggle& addToggle(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
-    Section& addSection(const juce::String& title);
+    void addKnob(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
+    void addCombo(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
+    void addToggle(Section& section, const juce::String& paramID, const juce::String& labelText, const juce::String& tip = {});
+    Section& addSection(const juce::String& title, int cols);
+    void updateDimming();
+    float param(const char* id) const { return processor.apvts.getRawParameterValue(id)->load(); }
 
     juce::TooltipWindow tooltipWindow { this, 450 };
 

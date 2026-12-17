@@ -1,3 +1,4 @@
+#include <map>
 #include "PluginProcessor.h"
 #include "TullyLicence.h"
 #include "PluginEditor.h"
@@ -319,6 +320,34 @@ void UndertowAudioProcessor::applyBassPreset(int index)
             rp->setValueNotifyingHost(rp->convertTo0to1(value));
 
     currentPreset = index;
+}
+
+bool UndertowAudioProcessor::isBassPresetModified() const
+{
+    const auto& all = BPPresets::getAll();
+    if (currentPreset < 0 || currentPreset >= (int) all.size())
+        return false;
+
+    // what applyBassPreset() would have set: every parameter at its default, then the preset's overrides
+    std::map<juce::String, float> overrides;
+    for (const auto& [id, value] : all[(size_t) currentPreset].params)
+        overrides[juce::String (id)] = value;
+
+    for (auto* p : getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p);
+        if (rp == nullptr) continue;
+        float expected = rp->getDefaultValue();
+        const auto it = overrides.find (rp->paramID);
+        if (it != overrides.end())
+        {
+            const auto range = rp->getNormalisableRange();
+            expected = rp->convertTo0to1 (range.snapToLegalValue (it->second));
+        }
+        if (std::abs (rp->getValue() - expected) > 0.003f)
+            return true;
+    }
+    return false;
 }
 
 // This creates new instances of the plugin

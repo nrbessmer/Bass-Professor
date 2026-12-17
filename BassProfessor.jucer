@@ -26,6 +26,9 @@
       <FILE id="bpParamsH" name="Params.h" compile="0" resource="0" file="Source/Params.h"/>
       <FILE id="bpPresetsH" name="Presets.h" compile="0" resource="0" file="Source/Presets.h"/>
       <FILE id="bpPresetsCpp" name="Presets.cpp" compile="1" resource="0" file="Source/Presets.cpp"/>
+      <FILE id="bpPresetsExtraH" name="PresetsExtra.h" compile="0" resource="0" file="Source/PresetsExtra.h"/>
+      <FILE id="bpCatalogH" name="PresetCatalog.h" compile="0" resource="0" file="Source/PresetCatalog.h"/>
+      <FILE id="bpBrowserH" name="PresetBrowser.h" compile="0" resource="0" file="Source/PresetBrowser.h"/>
       <FILE id="bpLnfH" name="BassProfessorLookAndFeel.h" compile="0" resource="0"
             file="Source/BassProfessorLookAndFeel.h"/>
       <GROUP id="{BP000001-0000-0000-0000-000000000002}" name="DSP">

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(BassProfessor VERSION 2.5.0)
+project(BassProfessor VERSION 2.6.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "" FORCE)
@@ -35,7 +35,7 @@ juce_add_plugin(BassProfessor
     NEEDS_MIDI_INPUT        TRUE
     NEEDS_MIDI_OUTPUT       FALSE
     IS_MIDI_EFFECT          FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE     # 2.6: the preset search box needs typed keys
     VST3_CATEGORIES         "Instrument|Synth"
     AU_MAIN_TYPE            kAudioUnitType_MusicDevice
 )
@@ -80,3 +80,12 @@ target_link_libraries(BassProfessor PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
+
+# Preset render check + editor screenshots (not part of the plug-in): cmake -DBP_BUILD_TESTS=ON, then build BassProfessorCheck
+option(BP_BUILD_TESTS "Build the preset render check / screenshot tool" OFF)
+if(BP_BUILD_TESTS)
+  add_executable(BassProfessorCheck Tests/PresetCheck.cpp)
+  target_include_directories(BassProfessorCheck PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+  target_link_libraries(BassProfessorCheck PRIVATE BassProfessor juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+  target_compile_definitions(BassProfessorCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+endif()
