@@ -1,3 +1,4 @@
+#include <tuple>
 #include <map>
 #include "TullyLicence.h"
 #include "PluginEditor.h"
@@ -154,9 +155,10 @@ UndertowAudioProcessorEditor::UndertowAudioProcessorEditor(UndertowAudioProcesso
     addKnob(chorus,   Params::chorusMix,      "Mix",      "Chorus wet/dry mix.");
     chorus.isActive = [this] { return param(Params::chorusEnable) > 0.5f; };
 
-    auto& delay = addSection("DELAY", 2);
+    auto& delay = addSection("DELAY", 3);
     addToggle(delay, Params::delayEnable,    "On",       "Enable stereo ping-pong delay.");
-    addKnob(delay,   Params::delayTimeMs,    "Time",     "Delay time in milliseconds.");
+    addKnob(delay,   Params::delayTimeMs,    "Time",     "Delay time in milliseconds (when Sync is Free).");
+    addCombo(delay,  Params::delaySync,      "Sync",     "Lock the delay time to the song tempo with a note length.");
     addKnob(delay,   Params::delayFeedback,  "Feedback", "Delay feedback - higher = more repeats.");
     addKnob(delay,   Params::delayMix,       "Mix",      "Delay wet/dry mix.");
     delay.isActive = [this] { return param(Params::delayEnable) > 0.5f; };
@@ -173,18 +175,132 @@ UndertowAudioProcessorEditor::UndertowAudioProcessorEditor(UndertowAudioProcesso
     addKnob(output, Params::masterDrive, "Drive", "Master soft-clip saturation on the final output.");
     addKnob(output, Params::masterGain,  "Gain",  "Master output level in dB.");
 
+
+    // ══ ENGINE (2.7) ════════════════════════════════════════════════════════════════════════════════════════════
+    auto& sub = addSection("SUB OSCILLATOR", 3);
+    addKnob(sub,  Params::subLevel,  "Level",  "Level of a pure sub oscillator one or two octaves below the note - low-end weight that stays in the centre.");
+    addCombo(sub, Params::subWave,   "Wave",   "Sub waveform: Sine (cleanest), Triangle (a little more), or a soft Square (fattest).");
+    addCombo(sub, Params::subOctave, "Octave", "How far below the note the sub plays.");
+    sub.isActive = [this] { return param(Params::subLevel) > 0.0f || param(Params::fatten) > 0.0f; };
+
+    auto& noise = addSection("NOISE / CLICK", 3);
+    addKnob(noise, Params::noiseLevel,  "Level",  "Noise burst at the start of each note - gives plucks and basses their attack and bite.");
+    addKnob(noise, Params::noiseColour, "Colour", "Dark rumble (left) to bright hiss (right).");
+    addKnob(noise, Params::noiseDecay,  "Decay",  "How quickly the noise dies away after the note starts.");
+    noise.isActive = [this] { return param(Params::noiseLevel) > 0.0f; };
+
+    auto& fold = addSection("WAVEFOLDER", 2);
+    addKnob(fold, Params::foldAmount, "Fold",     "Folds the waveform back on itself - adds rich harmonics that grow with the setting.");
+    addKnob(fold, Params::foldEnv,    "Fold Env", "How much the Filter Envelope opens (or closes) the fold on each note.");
+    fold.isActive = [this] { return param(Params::foldAmount) > 0.0f || param(Params::foldEnv) != 0.0f || param(Params::lfo2Dest) == 5.0f; };
+
+    auto& drop = addSection("PITCH DROP / DRIFT", 3);
+    addKnob(drop, Params::pitchDrop,     "Drop",  "Each note starts this many semitones high and falls to pitch - kick-style 808 and laser zaps.");
+    addKnob(drop, Params::pitchDropTime, "Time",  "How fast the pitch falls to the note.");
+    addKnob(drop, Params::drift,         "Drift", "Slow random pitch wander per note, like an old analogue synth that never quite sits still.");
+    drop.isActive = [this] { return param(Params::pitchDrop) > 0.0f || param(Params::drift) > 0.0f; };
+
+    auto& f2 = addSection("FILTER SLOPE + FILTER 2", 6);
+    addCombo(f2, Params::filterSlope,   "Slope",   "Steepness of the main filter: 12 dB (gentle) or 24 dB (strong, classic bass sweep).");
+    addCombo(f2, Params::filter2Mode,   "Filter 2", "Adds a second filter: in Serial it follows the main filter, in Parallel both filter the sound and the results are summed.");
+    addCombo(f2, Params::filter2Type,   "Type",    "Second filter type.");
+    addKnob(f2,  Params::filter2Cutoff, "Cutoff",  "Second filter cutoff.");
+    addKnob(f2,  Params::filter2Res,    "Reson.",  "Second filter resonance.");
+    addKnob(f2,  Params::filter2Follow, "Follow",  "How much the second filter follows the main filter's envelope and key tracking.");
+
+    // ══ MODULATION (2.7) ════════════════════════════════════════════════════════════════════════════════════════
+    auto& lfo1x = addSection("LFO 1  -  SYNC", 2);
+    addCombo(lfo1x, Params::lfoSync, "Sync", "Lock LFO 1 to the song tempo (note lengths) instead of the free Rate in Hz.");
+    addKnob(lfo1x,  Params::lfoFade, "Fade In", "Both LFOs fade in over this time after each note starts.");
+
+    auto& lfo2s = addSection("LFO 2", 5);
+    addCombo(lfo2s, Params::lfo2Shape, "Shape",  "LFO 2 waveform.");
+    addCombo(lfo2s, Params::lfo2Dest,  "Target", "What LFO 2 moves: pitch, filter cutoff, pulse width, tremolo (level), the fold, the second filter, or stereo pan.");
+    addCombo(lfo2s, Params::lfo2Sync,  "Sync",   "Lock LFO 2 to the song tempo.");
+    addKnob(lfo2s,  Params::lfo2Rate,  "Rate",   "LFO 2 speed in Hz (when Sync is Free).");
+    addKnob(lfo2s,  Params::lfo2Depth, "Depth",  "LFO 2 amount.");
+    lfo2s.isActive = [this] { return param(Params::lfo2Depth) > 0.0f && param(Params::lfo2Dest) != 0.0f; };
+
+    auto& pump = addSection("PUMP", 3);
+    addKnob(pump,  Params::pumpAmount, "Amount", "Sidechain-style ducking on every beat, locked to the song tempo - the classic EDM pump with no compressor needed.");
+    addCombo(pump, Params::pumpRate,   "Rate",   "How often the pump hits.");
+    addKnob(pump,  Params::pumpShape,  "Shape",  "How quickly the level comes back after each hit: low = fast, high = slow swell.");
+    pump.isActive = [this] { return param(Params::pumpAmount) > 0.0f; };
+
+    auto& play = addSection("PLAYING FEEL", 5);
+    addKnob(play, Params::velSens,        "Velocity",  "How much MIDI velocity changes the loudness. 0 = every note the same level; full = as before.");
+    addKnob(play, Params::velToFilter,    "Vel > Filt", "Harder notes open the filter further.");
+    addKnob(play, Params::modWheelFilter, "Wheel > Filt", "Mod wheel (CC 1) opens the filter.");
+    addKnob(play, Params::modWheelLfo,    "Wheel > LFO", "Mod wheel (CC 1) adds LFO 1 depth.");
+    addKnob(play, Params::ampCurve,       "Env Curve", "Shape of the amp envelope: below 1 = rounder and fuller, above 1 = snappier and tighter.");
+
+    // ══ MASTER (2.7) ════════════════════════════════════════════════════════════════════════════════════════════
+    auto& eq = addSection("TONE  -  3-BAND EQ", 6);
+    addKnob(eq, Params::eqLowGain,  "Low",     "Low shelf gain (dB).");
+    addKnob(eq, Params::eqLowFreq,  "Low Hz",  "Low shelf corner frequency.");
+    addKnob(eq, Params::eqMidGain,  "Mid",     "Mid bell gain (dB).");
+    addKnob(eq, Params::eqMidFreq,  "Mid Hz",  "Mid bell centre frequency.");
+    addKnob(eq, Params::eqHighGain, "High",    "High shelf gain (dB).");
+    addKnob(eq, Params::eqHighFreq, "High Hz", "High shelf corner frequency.");
+    eq.isActive = [this] { return param(Params::eqLowGain) != 0.0f || param(Params::eqMidGain) != 0.0f || param(Params::eqHighGain) != 0.0f; };
+
+    auto& harm = addSection("HARMONICS", 3);
+    addKnob(harm, Params::warmth,      "Warmth",  "Analogue-style saturation that adds even and odd harmonics - fuller and richer without getting louder.");
+    addKnob(harm, Params::bassEnhance, "Enhance", "Adds harmonics of the lows so the bass is still heard on small speakers and phones.");
+    addKnob(harm, Params::fatten,      "Fatten",  "One knob for a fuller sound: adds sub, warmth and bass harmonics together - works on every preset.");
+    harm.isActive = [this] { return param(Params::warmth) > 0.0f || param(Params::bassEnhance) > 0.0f || param(Params::fatten) > 0.0f; };
+
+    auto& stereo = addSection("STEREO", 2);
+    addKnob(stereo, Params::monoBelow,   "Mono Below", "Everything below this frequency is made mono - tight, club-safe bass. 0 = off.");
+    addKnob(stereo, Params::stereoWidth, "Width",      "Stereo width of everything above the mono corner. 100% = as is.");
+    stereo.isActive = [this] { return param(Params::monoBelow) > 0.0f || param(Params::stereoWidth) != 1.0f; };
+
+    auto& comp = addSection("COMPRESSOR", 6);
+    addKnob(comp, Params::compThreshold, "Threshold", "Level above which the compressor works.");
+    addKnob(comp, Params::compRatio,     "Ratio",     "Compression ratio. 1:1 = compressor off.");
+    addKnob(comp, Params::compAttack,    "Attack",    "How fast it clamps down.");
+    addKnob(comp, Params::compRelease,   "Release",   "How fast it lets go.");
+    addKnob(comp, Params::compMakeup,    "Makeup",    "Gain added after compression.");
+    addKnob(comp, Params::compMix,       "Mix",       "Parallel mix: 100% = fully compressed, lower keeps more of the dry punch.");
+    comp.isActive = [this] { return param(Params::compRatio) > 1.0f; };
+
+    auto& dist = addSection("DISTORTION", 4);
+    addCombo(dist, Params::distType,  "Type",  "Tube (warm), Fold (metallic), Crush (digital grit), Rectify (octave-up bite) or Fuzz (hard clip).");
+    addKnob(dist,  Params::distDrive, "Drive", "How hard the signal is pushed into the distortion.");
+    addKnob(dist,  Params::distTone,  "Tone",  "Low-pass after the distortion: tames the fizz. Fully right = open.");
+    addKnob(dist,  Params::distMix,   "Mix",   "Dry / wet - keep some clean low end under the grit.");
+    dist.isActive = [this] { return param(Params::distType) > 0.0f && param(Params::distDrive) > 0.0f; };
+
+    auto& matrix = addSection("MOD MATRIX", 3);
+    for (auto [s, d, a, n] : { std::tuple { Params::mod1Source, Params::mod1Dest, Params::mod1Amount, 1 },
+                                std::tuple { Params::mod2Source, Params::mod2Dest, Params::mod2Amount, 2 },
+                                std::tuple { Params::mod3Source, Params::mod3Dest, Params::mod3Amount, 3 } })
+    {
+        addCombo(matrix, s, "Slot " + juce::String(n) + " from", "Where the modulation comes from: an LFO, an envelope, velocity, the mod wheel, key position or a random value per note.");
+        addCombo(matrix, d, "to",                                  "What it moves: filter, pitch, fold, drive, sub, noise, level, pan or the second filter.");
+        addKnob(matrix,  a, "Amount",                              "How far it moves it. Negative values invert the modulation.");
+    }
+    matrix.isActive = [this] { return (param(Params::mod1Source) > 0.0f && param(Params::mod1Dest) > 0.0f) || (param(Params::mod2Source) > 0.0f && param(Params::mod2Dest) > 0.0f)
+                                       || (param(Params::mod3Source) > 0.0f && param(Params::mod3Dest) > 0.0f); };
+
     // sections -> tabs: sections[] was filled in the order above
     auto S = [this] (size_t i) { return sections[i].get(); };
     tabRows = {
         { { S(0), S(1), S(2) },  { S(3), S(4), S(5) } },                       // SOUND:  oscillator, wavetable, FM / voicing, pitch, unison
         { { S(6), S(7) },        { S(8), S(9), S(10) } },                      // 3-BAND: mode, AM / body, character, air
         { { S(11), S(12), S(13), S(14) }, { S(15), S(16), S(17), S(18) } },    // FILTER & FX
+        { { S(19), S(20), S(21), S(22) }, { S(23) } },                          // ENGINE: sub, noise, fold, drop / filter 2
+        { { S(24), S(25), S(26) }, { S(27), S(33) } },                          // MODULATION: LFO 1 sync, LFO 2, pump / playing feel, matrix
+        { { S(28), S(29), S(30) }, { S(31), S(32) } },                          // MASTER: EQ, harmonics, stereo / compressor, distortion
     };
 
-    const char* tabNames[numTabs] = { "SOUND", "3-BAND", "FILTER & FX" };
+    const char* tabNames[numTabs] = { "SOUND", "3-BAND", "FILTER & FX", "ENGINE", "MODULATION", "MASTER" };
     const char* tabTips[numTabs]  = { "Oscillators, voicing, pitch and unison",
                                       "Split the sound into Body, Character and Air and treat each on its own",
-                                      "Filter, envelopes, LFO, chorus, delay, reverb and output" };
+                                      "Filter, envelopes, LFO, chorus, delay, reverb and output",
+                                      "Sub oscillator, noise, wavefolder, pitch drop, 24 dB slope and a second filter",
+                                      "Tempo-synced LFOs, a second LFO, the pump, velocity and mod wheel",
+                                      "EQ, warmth, bass enhancer, compressor and stereo-safe width" };
     for (int i = 0; i < numTabs; ++i)
     {
         tabButtons[i].setButtonText(tabNames[i]);
@@ -194,6 +310,12 @@ UndertowAudioProcessorEditor::UndertowAudioProcessorEditor(UndertowAudioProcesso
         addAndMakeVisible(tabButtons[i]);
     }
     updateControlVisibility();
+
+    proButton.setClickingTogglesState(true);
+    proButton.setTooltip("PRO master: makes every preset fuller (warmth + bass harmonics), tighter (lows in mono, glue compression) and level-matched, "
+                         "so presets sit at the same loudness. Switch it off to hear a preset exactly as it was designed. Not part of any preset.");
+    addAndMakeVisible(proButton);
+    proAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.apvts, Params::proMaster, proButton);
 
     // Logo image (embedded) and the header's email link.
 #if BP_HAS_LOGO_BINARY
@@ -626,8 +748,8 @@ void UndertowAudioProcessorEditor::paint(juce::Graphics& g)
     // ── tab strip ────────────────────────────────────────────────────────────────────────────────────────────────
     g.setColour(BPColours::textDim);
     g.setFont(neon::font(12.5f));
-    g.drawText("Double-click a knob to reset it   |   hover anything for help",
-               juce::Rectangle<int>(getWidth() - 14 - 430, headerHeight, 430, tabStripH), juce::Justification::centredRight, true);
+    g.drawText("Double-click a knob to reset it   |   hover for help",
+               juce::Rectangle<int>(getWidth() - 14 - 330 - 150, headerHeight, 330, tabStripH), juce::Justification::centredRight, true);
 
     // ── section panels (only the active tab's sections have bounds) ────────────────────────────────────────────
     for (auto& sectionPtr : sections)
@@ -665,13 +787,15 @@ void UndertowAudioProcessorEditor::resized()
     // ── tabs ─────────────────────────────────────────────────────────────────────────────────────────────────────
     {
         int x = 16;
-        const int widths[numTabs] = { 100, 100, 130 };
+        const int widths[numTabs] = { 90, 90, 124, 90, 116, 90 };
         for (int i = 0; i < numTabs; ++i)
         {
             tabButtons[i].setBounds(x, headerHeight + 9, widths[i], 30);
             x += widths[i] + 8;
         }
     }
+
+    proButton.setBounds(getWidth() - 16 - 132, headerHeight + 9, 132, 30);
 
     if (browser != nullptr)
         browser->setBounds(0, headerHeight, getWidth(), getHeight() - headerHeight);

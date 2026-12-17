@@ -7,6 +7,7 @@
 #include "DSP/ModLFO.h"
 #include "DSP/SynthBand.h"
 #include "DSP/LinkwitzRiley.h"
+#include "DSP/Shared.h"
 #include "Params.h"
 
 class UndertowVoice : public juce::SynthesiserVoice
@@ -17,6 +18,7 @@ public:
     bool canPlaySound(juce::SynthesiserSound*) override { return true; }
 
     void prepare(double sampleRate);
+    void setShared(const BPShared* s) { shared = s; }
 
     void startNote(int midiNoteNumber, float velocity,
                     juce::SynthesiserSound*, int currentPitchWheelPosition) override;
@@ -44,6 +46,20 @@ private:
     juce::ADSR ampEnv;
     juce::ADSR modEnv;
     ModLFO lfo;
+    ModLFO lfo2;
+    MultiModeFilter filterL2, filterR2;       // second stage of the 24 dB slope
+    MultiModeFilter filter2L, filter2R;       // the second filter (serial / parallel)
+    const BPShared* shared = nullptr;
+
+    // 2.7 per-note state: sub oscillator, noise burst, pitch drop, drift, LFO fade-in
+    float subPhase = 0.0f;
+    float noiseEnv = 0.0f, noiseLP = 0.0f;
+    float dropEnv = 0.0f;
+    float driftValue = 0.0f, driftTarget = 0.0f;
+    int   driftCounter = 0;
+    float lfoFadeLevel = 1.0f;
+    juce::Random noiseRng { 0x5eed1234 };
+    void resetNoteModulators();
 
     // 3-band engine: three independent oscillator lanes, each band-limited by
     // a Linkwitz-Riley crossover before merging. Crossover filters are per
@@ -180,6 +196,18 @@ private:
     std::atomic<float>* pLfoRate = nullptr;
     std::atomic<float>* pLfoDepth = nullptr;
     std::atomic<float>* pLfoDestination = nullptr;
+
+    // 2.7 parameters
+    struct Adv
+    {
+        std::atomic<float> *subLevel, *subWave, *subOctave, *noiseLevel, *noiseColour, *noiseDecay,
+                           *foldAmount, *foldEnv, *pitchDrop, *pitchDropTime, *drift, *fatten,
+                           *filterSlope, *filter2Mode, *filter2Type, *filter2Cutoff, *filter2Res, *filter2Follow,
+                           *velSens, *velToFilter, *modWheelFilter, *modWheelLfo, *ampCurve, *lfoSync, *lfoFade,
+                           *lfo2Shape, *lfo2Rate, *lfo2Depth, *lfo2Dest, *lfo2Sync,
+                           *modSrc[3], *modDst[3], *modAmt[3];
+    } adv {};
+    float noiseRandom = 0.0f;       // the "Random" modulation source: one value per note
 
     void updateParametersFromState();
 };

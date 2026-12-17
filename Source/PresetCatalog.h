@@ -28,6 +28,7 @@ namespace BPCatalog
             { "Latin, Afro & Caribbean",  { "Amapiano", "Afrobeats", "Reggaeton", "Dancehall", "Moombahton", "Jersey Club", "Latin & Salsa", "Reggae Dub" } },
             { "Synth & Pop",              { "Synthwave", "Darksynth", "Electro", "Italo & EBM", "Synth Pop", "Pop RnB", "Hyperpop", "Vintage Synth" } },
             { "Electric, Funk & Jazz",    { "Electric Bass", "Rock", "Metal", "Funk", "Funk & Soul", "Jazz", "Upright & Jazz" } },
+            { "Pro Engine",               { "Pro 808", "Pro Sub", "Pro Pump", "Pro Growl", "Pro Pluck", "Pro Reese", "Pro Wobble", "Pro Acid", "Pro Wheel", "Pro Dirt", "Pro Matrix" } },
             { "Cinematic & Experimental", { "Cinematic", "Ambient", "IDM", "Experimental", "Plucks", "3-Band Designer" } },
         };
         return f;

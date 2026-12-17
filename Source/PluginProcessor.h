@@ -7,6 +7,8 @@
 #include "SynthSound.h"
 #include "SynthVoice.h"
 #include "DSP/StereoDelay.h"
+#include "DSP/Shared.h"
+#include "DSP/MasterFx.h"
 
 class UndertowAudioProcessor : public juce::AudioProcessor
 {
@@ -53,10 +55,16 @@ public:
     // true when a control has been moved since the current preset was loaded (the editor shows "edited")
     bool isBassPresetModified() const;
 
+    // QA: the highest level seen just before the output rounding since the last call (linear)
+    float takePrePeak() { return prePeak.exchange (0.0f); }
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
     static constexpr int numVoices = 8;
+    std::atomic<float> prePeak { 0.0f };
+    BPShared shared;                 // tempo + mod wheel, read by every voice
+    BPFx::MasterFx masterFx;
     juce::Synthesiser synth;
 
     // Mono mode bypasses juce::Synthesiser's voice-allocation entirely and

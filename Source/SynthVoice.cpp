@@ -131,6 +131,28 @@ UndertowVoice::UndertowVoice(juce::AudioProcessorValueTreeState& stateToUse)
     pLfoRate        = apvts.getRawParameterValue(Params::lfoRate);
     pLfoDepth       = apvts.getRawParameterValue(Params::lfoDepth);
     pLfoDestination = apvts.getRawParameterValue(Params::lfoDestination);
+
+    auto rp = [this] (const char* id) { return apvts.getRawParameterValue(id); };
+    adv = { rp(Params::subLevel), rp(Params::subWave), rp(Params::subOctave), rp(Params::noiseLevel), rp(Params::noiseColour), rp(Params::noiseDecay),
+            rp(Params::foldAmount), rp(Params::foldEnv), rp(Params::pitchDrop), rp(Params::pitchDropTime), rp(Params::drift), rp(Params::fatten),
+            rp(Params::filterSlope), rp(Params::filter2Mode), rp(Params::filter2Type), rp(Params::filter2Cutoff), rp(Params::filter2Res), rp(Params::filter2Follow),
+            rp(Params::velSens), rp(Params::velToFilter), rp(Params::modWheelFilter), rp(Params::modWheelLfo), rp(Params::ampCurve), rp(Params::lfoSync), rp(Params::lfoFade),
+            rp(Params::lfo2Shape), rp(Params::lfo2Rate), rp(Params::lfo2Depth), rp(Params::lfo2Dest), rp(Params::lfo2Sync),
+            { rp(Params::mod1Source), rp(Params::mod2Source), rp(Params::mod3Source) },
+            { rp(Params::mod1Dest), rp(Params::mod2Dest), rp(Params::mod3Dest) },
+            { rp(Params::mod1Amount), rp(Params::mod2Amount), rp(Params::mod3Amount) } };
+}
+
+void UndertowVoice::resetNoteModulators()
+{
+    subPhase = 0.0f;
+    noiseEnv = 1.0f; noiseLP = 0.0f;
+    dropEnv = 1.0f;
+    driftValue = 0.0f; driftTarget = 0.0f; driftCounter = 0;
+    lfoFadeLevel = adv.lfoFade->load() > 0.0005f ? 0.0f : 1.0f;
+    lfo2.resetPhase();
+    noiseRandom = noiseRng.nextFloat() * 2.0f - 1.0f;
+    filterL2.reset(); filterR2.reset(); filter2L.reset(); filter2R.reset();
 }
 
 void UndertowVoice::prepare(double newSampleRate)
@@ -142,6 +164,9 @@ void UndertowVoice::prepare(double newSampleRate)
     filterL.prepare(sampleRate);
     filterR.prepare(sampleRate);
     lfo.prepare(sampleRate);
+    lfo2.prepare(sampleRate);
+    filterL2.prepare(sampleRate); filterR2.prepare(sampleRate);
+    filter2L.prepare(sampleRate); filter2R.prepare(sampleRate);
     ampEnv.setSampleRate(sampleRate);
     modEnv.setSampleRate(sampleRate);
 
@@ -222,6 +247,7 @@ void UndertowVoice::startNote(int midiNoteNumber, float velocity,
     lfo.resetPhase();
     filterL.reset();
     filterR.reset();
+    resetNoteModulators();
 
     // Ramp from silence to prevent onset click regardless of attack time.
     deClickGain = 0.0f;
@@ -435,6 +461,53 @@ void UndertowVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer,
     const float tuningOffset = pOscOctave->load() * 12.0f + pOscSemitone->load() + pOscFineCents->load() / 100.0f;
     const int oscModel = (int) pOscModel->load(); // 0 Analog, 1 Wavetable, 2 FM
 
+    // ---- 2.7 advanced engine: block-rate settings (all neutral by default) ----
+    const float bpm = shared != nullptr ? shared->bpm.load() : 120.0f;
+    const float modWheel = shared != nullptr ? shared->modWheel.load() : 0.0f;
+    const float fat = adv.fatten->load();
+    const float subLevel = juce::jmin(1.0f, adv.subLevel->load() + fat * 0.30f);
+    const int   subWaveI = (int) adv.subWave->load();
+    const float subRatio = adv.subOctave->load() > 0.5f ? 0.25f : 0.5f;
+    const float noiseLevel = adv.noiseLevel->load();
+    const float noiseColour = adv.noiseColour->load();
+    const float noiseA = 0.015f + 0.985f * noiseColour * noiseColour;
+    const float noiseGain = noiseLevel * 0.5f * std::sqrt((2.0f - noiseA) / noiseA);
+    const float noiseCoef = std::exp(-1.0f / (juce::jmax(0.002f, adv.noiseDecay->load()) * (float) sampleRate));
+    const float foldBase = adv.foldAmount->load(), foldEnvAmt = adv.foldEnv->load();
+    const float dropSemis = adv.pitchDrop->load();
+    const float dropCoef = std::exp(-1.0f / (0.001f * juce::jmax(5.0f, adv.pitchDropTime->load()) * (float) sampleRate));
+    const float driftAmt = adv.drift->load();
+    const bool  slope24 = adv.filterSlope->load() > 0.5f;
+    const int   f2Mode = (int) adv.filter2Mode->load();          // 0 off, 1 serial, 2 parallel
+    const float f2Cut = adv.filter2Cutoff->load(), f2Res = adv.filter2Res->load(), f2Follow = adv.filter2Follow->load();
+    const float velSens = adv.velSens->load(), velToFilter = adv.velToFilter->load();
+    const float mwFilter = adv.modWheelFilter->load(), mwLfo = adv.modWheelLfo->load();
+    const float ampCurve = adv.ampCurve->load();
+    const float lfoFadeStep = adv.lfoFade->load() > 0.0005f ? 1.0f / (adv.lfoFade->load() * (float) sampleRate) : 1.0f;
+    const auto lfo2Dest = (int) adv.lfo2Dest->load();            // 0 off,1 pitch,2 cutoff,3 pw,4 tremolo,5 fold,6 filter2,7 pan
+    const float lfo2Depth = adv.lfo2Depth->load();
+    {
+        auto syncRate = [bpm] (int sync, float freeHz) { const float b = Params::syncBeats(sync); return b > 0.0f ? (juce::jmax(20.0f, bpm) / 60.0f) / b : freeHz; };
+        lfo.setRate(syncRate((int) adv.lfoSync->load(), pLfoRate->load()));
+        lfo2.setShape(toLfoShape((int) adv.lfo2Shape->load()));
+        lfo2.setRate(syncRate((int) adv.lfo2Sync->load(), adv.lfo2Rate->load()));
+        filterL2.setType(toFilterType((int) pFilterType->load())); filterR2.setType(toFilterType((int) pFilterType->load()));
+        filter2L.setType(toFilterType((int) adv.filter2Type->load())); filter2R.setType(toFilterType((int) adv.filter2Type->load()));
+    }
+    const float lfoDepthEff = juce::jlimit(0.0f, 1.0f, lfoDepth + mwLfo * modWheel);
+
+    // modulation matrix: three slots (source -> destination x amount), read once per block
+    int mSrc[3], mDst[3]; float mAmt[3]; bool matrixOn = false, matrixLfo2 = false;
+    for (int k = 0; k < 3; ++k)
+    {
+        mSrc[k] = (int) adv.modSrc[k]->load(); mDst[k] = (int) adv.modDst[k]->load(); mAmt[k] = adv.modAmt[k]->load();
+        if (mSrc[k] != 0 && mDst[k] != 0 && mAmt[k] != 0.0f) { matrixOn = true; if (mSrc[k] == 2) matrixLfo2 = true; }
+        else mSrc[k] = 0;
+    }
+    bool mUsesSub = false, mUsesNoise = false;
+    for (int k = 0; k < 3; ++k) { if (mSrc[k] != 0 && mDst[k] == 7) mUsesSub = true; if (mSrc[k] != 0 && mDst[k] == 8) mUsesNoise = true; }
+    const float filterDriveBase = pFilterDrive->load();
+
     const bool threeBand = pBandsEnable->load() > 0.5f;
     const float amAmount = pAmAmount->load();
     const int amTarget = (int) pAmTarget->load(); // 0 Off,1 Char,2 Air,3 Both
@@ -467,17 +540,52 @@ void UndertowVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer,
                 currentNoteValue = targetNoteValue;
         }
 
-        const float fullNoteValue = currentNoteValue + tuningOffset + pitchWheelSemitones;
+        float dropSt = 0.0f, driftSt = 0.0f;
+        if (dropSemis > 0.0f) { dropSt = dropSemis * dropEnv; dropEnv *= dropCoef; }
+        if (driftAmt > 0.0f)
+        {
+            if (--driftCounter <= 0) { driftCounter = (int) (0.15 * sampleRate); driftTarget = noiseRng.nextFloat() * 2.0f - 1.0f; }
+            driftValue += (driftTarget - driftValue) * (1.0f / (0.3f * (float) sampleRate));
+            driftSt = driftAmt * 0.15f * driftValue;
+        }
+        const float fullNoteValue = currentNoteValue + tuningOffset + pitchWheelSemitones + dropSt + driftSt;
         const float baseHz = DspUtils::midiToHz(fullNoteValue);
         oscillator.setBaseFrequency(baseHz);
         wtOscillator.setBaseFrequency(baseHz);
         fmOscillator.setBaseFrequency(baseHz);
 
         const float lfoRaw = lfo.renderSample();
-        const float lfoValue = lfoRaw * lfoDepth;
+        if (lfoFadeLevel < 1.0f) lfoFadeLevel = juce::jmin(1.0f, lfoFadeLevel + lfoFadeStep);
+        const float lfoValue = lfoRaw * lfoDepthEff * lfoFadeLevel;
+        const float lfo2Raw = (lfo2Depth > 0.0f || matrixLfo2) ? lfo2.renderSample() : 0.0f;
+        const float lfo2Value = lfo2Depth > 0.0f ? lfo2Raw * lfo2Depth * lfoFadeLevel : 0.0f;
 
-        const float pitchModSemis = (lfoDest == LfoDest::Pitch) ? lfoValue * 12.0f : 0.0f;
-        const float pwModOffset = (lfoDest == LfoDest::PulseWidth) ? lfoValue * 0.4f : 0.0f;
+        // envelopes advance exactly once per sample (moved ahead of the oscillators so the fold can follow the filter envelope)
+        const float ampLevel = ampEnv.getNextSample();
+        const float modLevel = modEnv.getNextSample();
+
+        // matrix destinations for this sample (all zero unless a slot is in use)
+        float mCut = 0.0f, mRes = 0.0f, mPitch = 0.0f, mPw = 0.0f, mFold = 0.0f, mDrive = 0.0f, mSub = 0.0f, mNoise = 0.0f, mLevel = 0.0f, mPan = 0.0f, mF2 = 0.0f;
+        if (matrixOn)
+        {
+            const float srcVal[9] = { 0.0f, lfoRaw * lfoFadeLevel, lfo2Raw * lfoFadeLevel, modLevel, ampLevel, currentVelocity, modWheel,
+                                      juce::jlimit(-1.0f, 1.0f, (currentNoteValue - 60.0f) / 24.0f), noiseRandom };
+            for (int k = 0; k < 3; ++k)
+            {
+                if (mSrc[k] == 0) continue;
+                const float v = srcVal[mSrc[k]] * mAmt[k];
+                switch (mDst[k])
+                {
+                    case 1: mCut += v * 4.0f; break;      case 2: mRes += v * 4.0f; break;      case 3: mPitch += v * 12.0f; break;
+                    case 4: mPw += v * 0.4f; break;       case 5: mFold += v; break;            case 6: mDrive += v; break;
+                    case 7: mSub += v; break;             case 8: mNoise += v; break;           case 9: mLevel += v; break;
+                    case 10: mPan += v; break;            case 11: mF2 += v * 4.0f; break;      default: break;
+                }
+            }
+        }
+
+        const float pitchModSemis = ((lfoDest == LfoDest::Pitch) ? lfoValue * 12.0f : 0.0f) + (lfo2Dest == 1 ? lfo2Value * 12.0f : 0.0f) + mPitch;
+        const float pwModOffset = ((lfoDest == LfoDest::PulseWidth) ? lfoValue * 0.4f : 0.0f) + (lfo2Dest == 3 ? lfo2Value * 0.4f : 0.0f) + mPw;
 
         float oscL = 0.0f, oscR = 0.0f;
         if (threeBand)
@@ -544,17 +652,51 @@ void UndertowVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer,
             oscillator.renderSample(pitchModSemis, pwModOffset, oscL, oscR);
         }
 
-        const float ampLevel = ampEnv.getNextSample();
-        const float modLevel = modEnv.getNextSample();
+        // sub oscillator: one or two octaves down, a sine, triangle or soft square, in the centre
+        const float subEff = mUsesSub ? juce::jlimit(0.0f, 1.5f, subLevel + mSub) : subLevel;
+        if (subEff > 0.0f)
+        {
+            subPhase += baseHz * subRatio / (float) sampleRate;
+            if (subPhase >= 1.0f) subPhase -= 1.0f;
+            const float sn = std::sin(juce::MathConstants<float>::twoPi * subPhase);
+            const float sv = subWaveI == 1 ? (subPhase < 0.5f ? 4.0f * subPhase - 1.0f : 3.0f - 4.0f * subPhase)
+                                           : subWaveI == 2 ? std::tanh(6.0f * sn) * 0.85f : sn;
+            oscL += sv * subEff;
+            oscR += sv * subEff;
+        }
+
+        // noise / click layer: a short filtered burst at the start of each note
+        if (noiseLevel > 0.0f || mUsesNoise)
+        {
+            noiseLP += noiseA * ((noiseRng.nextFloat() * 2.0f - 1.0f) - noiseLP);
+            const float nz = noiseLP * noiseEnv * (mUsesNoise ? juce::jlimit(0.0f, 1.0f, noiseLevel + mNoise) * 0.5f * std::sqrt((2.0f - noiseA) / noiseA) : noiseGain);
+            noiseEnv *= noiseCoef;
+            oscL += nz;
+            oscR += nz;
+        }
+
+        // wavefolder (amount from the knob, the filter envelope and LFO 2)
+        {
+            const float amt = juce::jlimit(0.0f, 1.0f, foldBase + foldEnvAmt * modLevel + (lfo2Dest == 5 ? lfo2Value * 0.5f : 0.0f) + mFold);
+            if (amt > 0.0005f)
+            {
+                const float k = 1.0f + amt * 5.0f;
+                oscL += amt * (std::sin(k * oscL * 1.2f) * 0.85f - oscL);
+                oscR += amt * (std::sin(k * oscR * 1.2f) * 0.85f - oscR);
+            }
+        }
 
         const float keyTrackOctaves = keyTrack * (currentNoteValue - 60.0f) / 12.0f;
-        const float lfoCutoffOctaves = (lfoDest == LfoDest::FilterCutoff) ? lfoValue * 2.0f : 0.0f;
-        const float totalOctaveShift = envAmount * modLevel * 4.0f + keyTrackOctaves + lfoCutoffOctaves;
+        const float lfoCutoffOctaves = ((lfoDest == LfoDest::FilterCutoff) ? lfoValue * 2.0f : 0.0f) + (lfo2Dest == 2 ? lfo2Value * 2.0f : 0.0f);
+        const float velOctaves = velToFilter * currentVelocity * 3.0f, mwOctaves = mwFilter * modWheel * 3.0f;
+        const float totalOctaveShift = envAmount * modLevel * 4.0f + keyTrackOctaves + lfoCutoffOctaves + velOctaves + mwOctaves + mCut;
         const float cutoffHz = juce::jlimit(20.0f, 20000.0f,
                                              baseCutoff * std::pow(2.0f, totalOctaveShift));
 
-        filterL.setCutoffAndResonance(cutoffHz, resonance);
-        filterR.setCutoffAndResonance(cutoffHz, resonance);
+        const float resEff = matrixOn ? juce::jlimit(0.1f, 10.0f, resonance + mRes) : resonance;
+        filterL.setCutoffAndResonance(cutoffHz, resEff);
+        filterR.setCutoffAndResonance(cutoffHz, resEff);
+        if (matrixOn) { const float dv = juce::jlimit(0.0f, 1.0f, filterDriveBase + mDrive); filterL.setDrive(dv); filterR.setDrive(dv); }
 
         // Advance the de-click ramp BEFORE feeding the filter.
         // If we advanced it after, the filter would accumulate full-amplitude
@@ -567,18 +709,52 @@ void UndertowVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer,
 
         // Gate the oscillator INTO the filter so filter state builds/decays
         // with the ramp rather than accumulating at full amplitude.
-        const float filteredL = filterL.processSample(oscL * deClickGain);
-        const float filteredR = filterR.processSample(oscR * deClickGain);
+        float filteredL = filterL.processSample(oscL * deClickGain);
+        float filteredR = filterR.processSample(oscR * deClickGain);
+
+        if (slope24)
+        {
+            filterL2.setCutoffAndResonance(cutoffHz, 0.707f);
+            filterR2.setCutoffAndResonance(cutoffHz, 0.707f);
+            filteredL = filterL2.processSample(filteredL);
+            filteredR = filterR2.processSample(filteredR);
+        }
+
+        if (f2Mode != 0)
+        {
+            const float f2Oct = f2Follow * totalOctaveShift + (lfo2Dest == 6 ? lfo2Value * 3.0f : 0.0f) + mF2;
+            const float f2Hz = juce::jlimit(20.0f, 20000.0f, f2Cut * std::pow(2.0f, f2Oct));
+            filter2L.setCutoffAndResonance(f2Hz, f2Res);
+            filter2R.setCutoffAndResonance(f2Hz, f2Res);
+            if (f2Mode == 1)
+            {
+                filteredL = filter2L.processSample(filteredL);
+                filteredR = filter2R.processSample(filteredR);
+            }
+            else
+            {
+                filteredL = 0.7071f * (filteredL + filter2L.processSample(oscL * deClickGain));
+                filteredR = 0.7071f * (filteredR + filter2R.processSample(oscR * deClickGain));
+            }
+        }
 
         // Also apply deClickGain to the OUTPUT. A resonant filter continues to
         // ring (output signal) even when its input is 0 — without this second
         // gate that ringing plays at full volume = audible crackle on note changes.
-        const float gain = ampLevel * currentVelocity * deClickGain;
+        const float ampShaped = ampCurve == 1.0f ? ampLevel : std::pow(juce::jmax(0.0f, ampLevel), ampCurve);
+        const float velGain = (1.0f - velSens) + velSens * currentVelocity;       // velSens 1 = the original: gain follows velocity
+        float gain = ampShaped * velGain * deClickGain;
+        if (matrixOn) gain *= juce::jmax(0.0f, 1.0f + mLevel);
+        if (lfo2Dest == 4) gain *= 1.0f - 0.5f * (lfo2Depth * lfoFadeLevel + lfo2Value);   // tremolo: depth 1 ducks to silence once per cycle
 
         // One-pole output smoother: spreads any remaining amplitude discontinuity
         // over ~2 samples. Bass content (<2kHz) is unaffected; ultra-fast clicks are caught.
-        const float rawL = filteredL * gain;
-        const float rawR = filteredR * gain;
+        float rawL = filteredL * gain;
+        float rawR = filteredR * gain;
+        {
+            const float pan = juce::jlimit(-1.0f, 1.0f, (lfo2Dest == 7 ? lfo2Value : 0.0f) + mPan);                          // auto-pan (LFO 2) and the matrix
+            if (pan != 0.0f) { rawL *= 1.0f - juce::jmax(0.0f, pan); rawR *= 1.0f + juce::jmin(0.0f, pan); }
+        }
         outSmoothL += kOutSmoothAlpha * (rawL - outSmoothL);
         outSmoothR += kOutSmoothAlpha * (rawR - outSmoothR);
 
@@ -630,6 +806,7 @@ void UndertowVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer,
                 // here because output is already 0 (deClickGain == 0).
                 filterL.reset();
                 filterR.reset();
+                resetNoteModulators();
                 xLowL.reset();  xLowR.reset();
                 xHighL.reset(); xHighR.reset();
                 midHPL.reset(); midHPR.reset();

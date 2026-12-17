@@ -27,6 +27,8 @@
       <FILE id="bpPresetsH" name="Presets.h" compile="0" resource="0" file="Source/Presets.h"/>
       <FILE id="bpPresetsCpp" name="Presets.cpp" compile="1" resource="0" file="Source/Presets.cpp"/>
       <FILE id="bpPresetsExtraH" name="PresetsExtra.h" compile="0" resource="0" file="Source/PresetsExtra.h"/>
+      <FILE id="bpPresetsProH" name="PresetsPro.h" compile="0" resource="0" file="Source/PresetsPro.h"/>
+      <FILE id="bpPresetLevelsH" name="PresetLevels.h" compile="0" resource="0" file="Source/PresetLevels.h"/>
       <FILE id="bpCatalogH" name="PresetCatalog.h" compile="0" resource="0" file="Source/PresetCatalog.h"/>
       <FILE id="bpBrowserH" name="PresetBrowser.h" compile="0" resource="0" file="Source/PresetBrowser.h"/>
       <FILE id="bpLnfH" name="BassProfessorLookAndFeel.h" compile="0" resource="0"
@@ -41,6 +43,8 @@
         <FILE id="bpBand" name="SynthBand.h" compile="0" resource="0" file="Source/DSP/SynthBand.h"/>
         <FILE id="bpLfo" name="ModLFO.h" compile="0" resource="0" file="Source/DSP/ModLFO.h"/>
         <FILE id="bpDelay" name="StereoDelay.h" compile="0" resource="0" file="Source/DSP/StereoDelay.h"/>
+        <FILE id="bpShared" name="Shared.h" compile="0" resource="0" file="Source/DSP/Shared.h"/>
+        <FILE id="bpMasterFx" name="MasterFx.h" compile="0" resource="0" file="Source/DSP/MasterFx.h"/>
       </GROUP>
     </GROUP>
   </MAINGROUP>

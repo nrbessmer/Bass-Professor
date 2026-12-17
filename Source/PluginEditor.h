@@ -25,7 +25,7 @@ private:
 
     static constexpr int headerHeight = 92;
     static constexpr int tabStripH    = 46;
-    static constexpr int numTabs      = 3;
+    static constexpr int numTabs      = 6;
 
     // ---- preset bar (header) ----------------------------------------------------------------------------------
     // the big name display: genre family > category, the preset name, and a quiet "edited" tag
@@ -59,6 +59,8 @@ private:
     // ---- tabs --------------------------------------------------------------------------------------------------
     int activeTab = 0;
     juce::TextButton tabButtons[numTabs];
+    juce::TextButton proButton { "PRO MASTER" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> proAttachment;
     void setActiveTab(int index);
     void updateControlVisibility();
 
