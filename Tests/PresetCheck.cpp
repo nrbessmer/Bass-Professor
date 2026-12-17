@@ -16,16 +16,17 @@
 
 static bool shot (UndertowAudioProcessor& p, int argc, char** argv)
 {
-    juce::String out; int tab = 0, preset = -1, w = 0, h = 0; bool browser = false; juce::String search, genre;
+    juce::String out; int tab = 0, preset = -1, w = 0, h = 0; bool browser = false; float scale = 1.0f; int pro = -1; juce::String search, genre;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a (argv[i]);
         auto next = [&] { return i + 1 < argc ? juce::String (argv[++i]) : juce::String(); };
         if (a == "--shot") out = next(); else if (a == "--tab") tab = next().getIntValue(); else if (a == "--preset") preset = next().getIntValue();
-        else if (a == "--w") w = next().getIntValue(); else if (a == "--h") h = next().getIntValue();
+        else if (a == "--pro") pro = next().getIntValue(); else if (a == "--scale") scale = next().getFloatValue(); else if (a == "--w") w = next().getIntValue(); else if (a == "--h") h = next().getIntValue();
         else if (a == "--browser") browser = true; else if (a == "--search") search = next(); else if (a == "--genre") genre = next();
     }
     if (preset >= 0) p.applyBassPreset (preset);
+    if (pro >= 0) if (auto* q = p.apvts.getParameter ("proMaster")) q->setValueNotifyingHost ((float) pro);
     std::unique_ptr<juce::AudioProcessorEditor> base (p.createEditor());
     auto* ed = dynamic_cast<UndertowAudioProcessorEditor*> (base.get());
     if (ed == nullptr) return false;
@@ -36,7 +37,7 @@ static bool shot (UndertowAudioProcessor& p, int argc, char** argv)
     BPCatalog::lastScope().category = genre;
     if (browser) ed->showBrowser (true);
     for (int i = 0; i < 6; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
-    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);
     juce::File f (out);
     f.deleteFile();
     juce::FileOutputStream os (f);
@@ -189,7 +190,7 @@ static int uiTest (UndertowAudioProcessor& p)
                && isNeutral ("stereoWidth", 1) && isNeutral ("eqLowGain", 0) && isNeutral ("eqMidGain", 0) && isNeutral ("eqHighGain", 0),
                "the new 2.7 parameters all default to neutral");
         auto prm = 0; for (auto* q : p.getParameters()) { (void) q; ++prm; }
-        check (prm >= 147, "the plug-in now has " + juce::String (prm) + " parameters (98 before 2.7)");
+        check (prm >= 147, "the plug-in now has " + juce::String (prm) + " parameters (90 before 2.7)");
     }
     ed = nullptr; base.reset();
     if (! favDirExisted && favDir.exists()) favDir.deleteRecursively();      // leave no trace of the test
@@ -316,6 +317,29 @@ static int fuzz (UndertowAudioProcessor& p, int rounds)
     return bad;
 }
 
+// ---- --params out.json: the parameter list (name, range, default) for the manual -------------------------------------------
+static int dumpParams (UndertowAudioProcessor& p, const char* path)
+{
+    juce::Array<juce::var> list;
+    for (auto* q : p.getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (q);
+        if (rp == nullptr) continue;
+        auto* o = new juce::DynamicObject();
+        const auto r = rp->getNormalisableRange();
+        o->setProperty ("name", rp->getName (64)); o->setProperty ("label", rp->getLabel());
+        o->setProperty ("min", juce::String (r.start, 4)); o->setProperty ("max", juce::String (r.end, 4));
+        o->setProperty ("default", juce::String (rp->convertFrom0to1 (rp->getDefaultValue()), 4));
+        o->setProperty ("steps", rp->getNumSteps()); o->setProperty ("bool", dynamic_cast<juce::AudioParameterBool*> (rp) != nullptr);
+        o->setProperty ("discrete", rp->isDiscrete());
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (rp)) o->setProperty ("choices", c->choices.joinIntoString ("|"));
+        list.add (juce::var (o));
+    }
+    juce::File (path).replaceWithText (juce::JSON::toString (juce::var (list)));
+    printf ("%d parameters -> %s\n", list.size(), path);
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -327,6 +351,7 @@ int main (int argc, char** argv)
     {
         if (! std::strcmp (argv[i], "--shot")) return shot (p, argc, argv) ? 0 : 1;
         if (! std::strcmp (argv[i], "--fuzz")) return fuzz (p, i + 1 < argc ? juce::String (argv[i + 1]).getIntValue() : 300) ? 1 : 0;
+        if (! std::strcmp (argv[i], "--params") && i + 1 < argc) return dumpParams (p, argv[i + 1]);
         if (! std::strcmp (argv[i], "--ui")) return uiTest (p) ? 1 : 0;
         if (! std::strcmp (argv[i], "--measure") && i + 1 < argc) { bool pro = false; for (int k = 1; k < argc; ++k) if (! std::strcmp (argv[k], "--pro")) pro = true; return measure (p, argv[i + 1], pro); }
     }
